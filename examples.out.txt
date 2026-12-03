@@ -1,0 +1,51 @@
+FACT CHECK
+  source: Northwind Hardware lists the drill at £89.00. Harbour Tools lists it at £94.50.
+  ✓ supported  Northwind Hardware sells it for £89.00.
+                 The figure £89.00 is in the source with Northwind Hardware.
+  ✕ refused    Harbour Tools also sells it for £89.00.
+                 The source gives £89.00 in “Northwind Hardware lists the drill at £89.00”, not for Harbour Tools.
+  ! review     Harbour Tools raised its price to £94.50.
+                 The answer says the figure went up (“raised”); the source does not say so.
+
+SECURITY HEADER REVIEW
+  grade F (score 0 of 100)
+  medium  No Content-Security-Policy
+          fix: Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  medium  Other sites can frame this page
+          fix: Content-Security-Policy: frame-ancestors 'none' (or X-Frame-Options: DENY)
+  medium  No Strict-Transport-Security
+          fix: Strict-Transport-Security: max-age=31536000; includeSubDomains
+  medium  Cookie “PHPSESSID” is not marked Secure
+          fix: Set-Cookie: PHPSESSID=…; Secure
+  medium  Cookie “PHPSESSID” can be read by scripts
+          fix: Set-Cookie: PHPSESSID=…; HttpOnly
+  medium  CORS allows credentials with a wildcard origin
+          fix: Allow only the exact origins that need access, and allow credentials only for them.
+  low     MIME sniffing is not turned off
+          fix: X-Content-Type-Options: nosniff
+  low     The server reveals its version
+          fix: Remove the version from the Server header.
+  low     X-Powered-By reveals the technology
+          fix: Remove the X-Powered-By header.
+  low     Cookie “PHPSESSID” has no SameSite
+          fix: Set-Cookie: PHPSESSID=…; SameSite=Lax
+  info    No Referrer-Policy
+          fix: Referrer-Policy: strict-origin-when-cross-origin
+  info    No Permissions-Policy
+          fix: Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+LOG TRIAGE
+  203.0.113.7   high   Password guessing, then a login that may have worked (5 failures, then a 302: check it)
+  198.51.100.9  high   SQL injection attempt answered with a server error (check it first); Known scanner: Nikto; Probes for sensitive files
+  9 lines read, 1 with nothing to report
+
+RECORDS CLEANUP
+  read 5, kept 4, merged 1, fixed 2, flagged 2
+  line 2  fixed    Alice Example  +447700900123  alice@example.com  GB
+                   Merged with line 3.
+  line 4  fixed    بشير  +971501234567  AE
+  line 5  flagged  Carlos Ruiz  +525512345678  carlos@example  MX
+                   “carlos@example” is not a full address.
+  line 6  flagged  Dana Example  12345  dana@example.com  GB
+                   5 digits is not a valid length for the United Kingdom (needs 9 to 10 digits).
+                   Not placed, kept here as written: “ZZ”.
