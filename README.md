@@ -1,6 +1,6 @@
 # Browser tools
 
-[![test](https://github.com/shaafbleh/browser-tools/actions/workflows/test.yml/badge.svg)](https://github.com/shaafbleh/browser-tools/actions/workflows/test.yml)
+[![test](https://github.com/Vorthryss/browser-tools/actions/workflows/test.yml/badge.svg)](https://github.com/Vorthryss/browser-tools/actions/workflows/test.yml)
 
 Four small tools, each one JavaScript file with no dependencies. The same file runs in a browser and in Node, and
 nothing you paste leaves your device. You can try all four at [vorthryss.com/proofs](https://vorthryss.com/proofs/).
