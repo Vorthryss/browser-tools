@@ -140,3 +140,10 @@ test("'self' or 'none' ancestors, or X-Frame-Options DENY alone, block framing",
   assert.ok(!ids("X-Frame-Options:  DENY ").includes("frame"));
   assert.ok(ids("X-Frame-Options: ALLOW-FROM https://partner.example").includes("frame"));
 });
+
+test("review reads raw header text the same as parsed headers, so a raw paste is never graded as empty", () => {
+  const fromText = HeaderReview.review(WEAK);
+  const fromParsed = HeaderReview.review(HeaderReview.parse(WEAK));
+  assert.deepEqual(fromText, fromParsed);
+  assert.ok(fromText.findings.some((f) => f.id === "cookie-secure"));
+});

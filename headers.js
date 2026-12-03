@@ -46,6 +46,7 @@
   }
 
   function review(h) {
+    if (typeof h === "string") h = parse(h);   // raw text or parsed headers: both are reviewed the same way
     var findings = [], passed = [];
     if (!Object.keys(h || {}).length) return { grade: null, score: null, findings: findings, passed: passed };
     function add(id, severity, title, detail, fix) {
