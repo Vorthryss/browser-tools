@@ -225,3 +225,20 @@ test("there are rules for 19 countries, each with its calling code", () => {
   for (const c of all) assert.match(c.code, /^\+\d{1,3}$/);
   assert.equal(new Set(all.map((c) => c.iso)).size, 19);
 });
+
+test("a cell it cannot place is flagged and kept in the notes, never dropped", () => {
+  const result = Records.clean("Dana Example,dana@example.com,UK,ZZ");
+  const row = result.rows[0];
+  assert.equal(row.status, "flagged");
+  assert.ok(row.notes.some((n) => n.includes("“ZZ”")), JSON.stringify(row.notes));
+  assert.equal(result.counts.flagged, 1);
+});
+
+test("a number too short to be a phone stays in the phone column, flagged", () => {
+  const result = Records.clean("Dana Example,12345,dana@example.com,UK");
+  const row = result.rows[0];
+  assert.equal(row.phone, "12345");
+  assert.equal(row.status, "flagged");
+  assert.ok(row.notes.some((n) => /not a valid length/.test(n)), JSON.stringify(row.notes));
+  assert.match(Records.toCsv(result.rows), /12345/);
+});

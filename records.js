@@ -181,12 +181,17 @@
       if (cells.length && cells.every(function (c) { return HEADINGS.test(c); })) return;
       counts.read++;
 
-      var raw = { name: "", phone: "", email: "", country: "" };
+      var raw = { name: "", phone: "", email: "", country: "" }, unplaced = [];
       cells.forEach(function (cell) {
+        var numeric = /\d/.test(cell) && /^[+()\d\s.\/-]+$/.test(digits(cell));
         if (cell.indexOf("@") >= 0 && !raw.email) raw.email = cell;
         else if (country(cell) && !raw.country) raw.country = cell;
         else if (looksLikePhone(cell) && !raw.phone) raw.phone = cell;
-        else if (!raw.name) raw.name = cell;
+        else if (!raw.name && !numeric) raw.name = cell;
+        // Too short to look like a phone, but only digits: it is still the phone, and the check below flags it.
+        else if (numeric && !raw.phone) raw.phone = cell;
+        // Anything else is kept in the notes and flagged, never dropped.
+        else unplaced.push(cell);
       });
 
       var rec = { line: index + 1, name: name(raw.name), phone: raw.phone, email: "", country: country(raw.country) || "", notes: [], status: "ok" };
@@ -205,6 +210,10 @@
           rec.phone = p.e164;
           if (!rec.country && p.country) { rec.country = p.country; rec.notes.push("Country read from the number."); }
         } else { problem = true; rec.notes.push(p.note); }
+      }
+      if (unplaced.length) {
+        problem = true;
+        rec.notes.push("Not placed, kept here as written: " + unplaced.map(function (c) { return "“" + c + "”"; }).join(", ") + ".");
       }
       rec.status = problem ? "flagged" : changed ? "fixed" : "ok";
 
