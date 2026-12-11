@@ -197,7 +197,9 @@ test("counts add up", () => {
 test("the cleaned records can be written back as CSV, with quotes where needed", () => {
   const result = Records.clean("\"Smith, Anne\", 020 7946 0018, anne@example.org, UK");
   assert.equal(result.rows[0].name, "Smith, Anne");
-  assert.equal(Records.toCsv(result.rows), "name,phone,email,country\n\"Smith, Anne\",+442079460018,anne@example.org,GB\n");
+  // The export keeps the four leading contact columns and now includes provenance.
+  assert.ok(Records.toCsv(result.rows).startsWith("name,phone,email,country,status,notes,source_lines,source_records\n\"Smith, Anne\",'+442079460018,anne@example.org,GB,fixed,,1,"));
+  assert.equal(result.rows[0].sources[0].text, "\"Smith, Anne\", 020 7946 0018, anne@example.org, UK");
 });
 
 test("empty input gives an empty result", () => {
@@ -208,7 +210,7 @@ test("a cell that could run as a spreadsheet formula is made safe in the CSV", (
   const result = Records.clean("=SUM(A1:A9), 020 7946 0018, anne@example.org, UK");
   const csv = Records.toCsv(result.rows);
   assert.match(csv, /\n'=/);
-  assert.match(csv, /,\+442079460018,/);
+  assert.match(csv, /,'\+442079460018,/);
 });
 
 test("a (0) is dropped even where the country has no leading zero", () => {

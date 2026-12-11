@@ -1,6 +1,6 @@
-FACT CHECK
+NUMERIC AND QUOTE CONSISTENCY CHECK
   source: Northwind Hardware lists the drill at £89.00. Harbour Tools lists it at £94.50.
-  ✓ supported  Northwind Hardware sells it for £89.00.
+  i fields matched; claim needs review  Northwind Hardware sells it for £89.00.
                  The figure £89.00 is in the source with Northwind Hardware.
   ✕ refused    Harbour Tools also sells it for £89.00.
                  The source gives £89.00 in “Northwind Hardware lists the drill at £89.00”, not for Harbour Tools.

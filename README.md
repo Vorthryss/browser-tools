@@ -7,15 +7,15 @@ nothing you paste leaves your device. You can try all four at [vorthryss.com/pro
 
 | Tool | What it does | Tests | Try it |
 |---|---|---|---|
-| [factcheck.js](factcheck.js) | Checks an answer against its source, statement by statement. A figure tied to the wrong name, a different financial measure, a "not" on one side only, or "rose" against "fell" is refused. What the source does not say goes to a person. | 33 | [fact check](https://vorthryss.com/proofs/fact-check/) |
+| [factcheck.js](factcheck.js) | Compares numeric and quoted details with a supplied source using bounded context rules. Lists matched details, mismatches and review cases; every complete claim remains unverified. | 38 | [numeric and quote check](https://vorthryss.com/proofs/fact-check/) |
 | [headers.js](headers.js) | Reviews a site's HTTP response headers and raises what a security review would: CSP, HSTS, framing, cookies, CORS, version leaks. Each finding comes with its fix, and the whole gets a grade. | 19 | [header review](https://vorthryss.com/proofs/header-review/) |
 | [logs.js](logs.js) | Reads web server access logs and groups attacks by source: scanners, injection, path traversal, password guessing, probes for secrets. The most urgent comes first. | 16 | [log triage](https://vorthryss.com/proofs/log-triage/) |
-| [records.js](records.js) | Cleans contact rows: phone numbers to international (E.164) form for 19 countries, Arabic-Indic digits read as digits, duplicates merged, and anything it cannot place kept and flagged, never guessed. | 33 | [records cleanup](https://vorthryss.com/proofs/records-cleanup/) |
+| [records.js](records.js) | Formats contact fields using rules for 19 countries, flags uncertainty and conflicting records, and exports review notes plus the original input for every retained or merged source record. | 49 | [records cleanup](https://vorthryss.com/proofs/records-cleanup/) |
 
 ## Run it
 
 ```bash
-node --test        # all 101 tests; there is nothing to install
+node --test        # all repository tests; there is nothing to install
 node examples.js   # one real run of each tool
 ```
 
@@ -27,9 +27,9 @@ CI runs both on Node 22, 24 and 26 for every push, and fails if `examples.js` pr
 All input is made up: the shops, the people, and the addresses (documentation IP ranges and `example.com`).
 
 ```
-FACT CHECK
+NUMERIC AND QUOTE CONSISTENCY CHECK
   source: Northwind Hardware lists the drill at £89.00. Harbour Tools lists it at £94.50.
-  ✓ supported  Northwind Hardware sells it for £89.00.
+  i fields matched; claim needs review  Northwind Hardware sells it for £89.00.
                  The figure £89.00 is in the source with Northwind Hardware.
   ✕ refused    Harbour Tools also sells it for £89.00.
                  The source gives £89.00 in “Northwind Hardware lists the drill at £89.00”, not for Harbour Tools.
@@ -92,29 +92,65 @@ In a page, `<script src="factcheck.js"></script>` defines `FactCheck`, and likew
 
 | Tool | Call | Returns |
 |---|---|---|
-| `FactCheck` | `check(source, answer)` | `{ sentences: [{ text, verdict, reasons }], counts }` with verdicts supported, refused, review, unknown and unchecked |
+| `FactCheck` | `check(source, answer)` | `{ schema_version: 2, scope, sentences: [{ text, verdict, reasons, checked_fields, claim_status, unchecked }], counts }`. Detail verdicts: `fields_matched`, `refused`, `review`, `unknown`, `unchecked`. Every `claim_status` is `needs_review`. |
 | `HeaderReview` | `review(text)`, or `review(parse(text))` | `{ grade, score, findings: [{ id, severity, title, detail, fix }], passed }` |
 | `LogTriage` | `triage(text)` | `{ parsed, skipped, clean, sources: [{ ip, severity, labels, requests, statuses, evidence, first, last }] }` |
-| `RecordsCleanup` | `clean(text)`, then `toCsv(rows)` | `{ rows: [{ line, name, phone, email, country, notes, status }], counts }` |
+| `RecordsCleanup` | `clean(text)`, then `toCsv(rows)` | `{ schema_version: 2, scope: "contact_cleanup_with_provenance", rows: [{ line, name, phone, email, country, notes, status, sources: [{ line, text, header? }] }], counts }`. CSV includes normalized fields, review information and original source records. |
 
-## Fixed since the website version
+## Result contracts and export format
 
-I found two defects while preparing this repository. Each fix came after a test that failed on the published code.
+The numeric and quote check is a **bounded comparison**, not a truth detector. `scope` is
+`numeric_and_quote_consistency`. `checked_fields` lists the matched figure or normalized quote; figure entries
+include source contexts. `fields_matched` means those details passed the implemented comparisons. `refused`
+means a checked detail did not match; it does not establish that the full sentence is false. No verdict verifies
+arbitrary predicates, quote attribution or source reliability. A date such as 2025 can match while the surrounding
+claim is unsupported. The response makes this remaining review explicit.
 
-- **Records cleanup dropped what it could not place.** A five-digit number, or an unknown country code such as `ZZ`,
-  vanished from its row without a note, against the tool's own rule. Now a short number stays in the phone column and
-  is flagged, and anything else is kept in the row's notes and flagged.
-- **Header review graded raw text as if it were empty.** `review()` expected parsed headers. Given the raw text, it
-  returned a confident F built only from the headers it thought were missing, and none of the real problems. It now
-  reads either form the same way.
+The API-v2 status change replaces the old `supported` verdict and count with `fields_matched`. Consumers must
+migrate those keys and display `claim_status` and `unchecked`; the website UI rejects a mismatched engine version.
+
+The cleanup API also uses schema version 2; consumers must handle the provenance fields and the website UI rejects a mixed-version engine. The CSV keeps `name,phone,email,country` as its first four columns and adds:
+
+| Column | Meaning |
+|---|---|
+| `status` | `ok`, `fixed` or `flagged` under the implemented rules; not proof of identity or contact validity |
+| `notes` | Review reasons and merge notes, separated by newlines within the CSV field |
+| `source_lines` | Starting physical input line numbers, separated by semicolons |
+| `source_records` | JSON array containing the original text and starting line for every source record, including merged copies and the original header when present |
+
+Importers expecting exactly four columns must update their mapping. Review flagged rows and proposed merges before
+importing them. The exporter prefixes formula-like values and international phone numbers with an apostrophe;
+spreadsheet importers differ, so import those columns as text. The original values remain recoverable from
+`source_records`. Use a CSV parser before parsing that JSON field; quoted multiline CSV fields are valid output.
+
+## Corrections and their limits
+
+- **Partial matching previously looked like a verified statement.** A matching year could produce a green
+  sentence-level success even when the rest of the claim was unchecked. The engine now identifies matched
+  details and requires review of the whole claim. New tests include the observed incident claim and independent
+  predicate and quote-attribution cases.
+- **Cleanup lost short or unclassified values from its useful output.** Short numbers now remain visible and
+  flagged; unknown countries and other values are retained. Export now includes notes and original source
+  records, including copies combined during a merge. Quote-aware parsing supports quoted separators and
+  multiline records. These mechanisms preserve evidence for review; they do not make heuristic classification
+  infallible.
+- **Header review originally treated raw text as empty.** The earlier repair accepts raw response headers or
+  parsed headers. Its grade is a review of the supplied headers, not a security assessment of a live site.
+
+Repository changes and public deployment are separate. Check the website release evidence before assuming a
+repository revision is the version served at a public URL. A passing local test run is not a deployment receipt.
 
 ## Limits, said plainly
 
-- The fact check compares text. A match means the answer lines up with the source, not that the source is true.
-- The header review judges the headers you give it. It does not fetch a site or test the page itself.
-- The log triage works from patterns in combined-format access logs. It shows a person what to check first; it does
-  not decide what happened.
-- The records cleanup knows the phone rules of 19 countries. Numbers from anywhere else are flagged, not guessed.
+- The numeric and quote check compares extracted details. It does not understand arbitrary meaning or prove
+  the complete answer or its source true. Quotes match after case, spacing and apostrophe normalization.
+- The header review judges only the headers you give it. It does not fetch a site or test the page itself.
+- The log triage works from patterns in combined-format access logs. It shows a person what to check first;
+  it does not decide what happened.
+- Contact parsing is heuristic when no recognized header is present. Phone rules cover 19 countries, not every
+  national numbering condition, active phone service or a person's identity. Unknown values, conflicting
+  country/phone details, unsupported phone characters and malformed quotes require review. Original text is
+  preserved to inspect or reverse normalization and merging.
 
 ## Terms
 

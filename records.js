@@ -58,7 +58,6 @@
   var CODES = Object.keys(RULES).map(function (iso) { return RULES[iso].code; })
     .filter(function (c, i, all) { return all.indexOf(c) === i; })
     .sort(function (a, b) { return b.length - a.length; });
-  var HEADINGS = /^(name|full name|contact|phone|telephone|tel|mobile|number|email|e-mail|country|الاسم|الهاتف|البريد|الدولة)$/i;
 
   // Arabic-Indic (٠-٩) and Persian (۰-۹) digits to 0-9.
   function digits(text) {
@@ -78,6 +77,9 @@
 
   function phone(raw, iso) {
     var text = digits(raw).trim();
+    if (!/^\+?[\d\s().\/-]+$/.test(text) || !/\d/.test(text)) {
+      return { e164: null, country: iso || null, note: "The number contains unsupported characters or an extension, so it is left as written for review." };
+    }
     var d = text.replace(/\(0\)/g, "").replace(/\D/g, "");
     var international = /^\+/.test(text);
     if (!international && d.indexOf("00") === 0) { international = true; d = d.slice(2); }
@@ -131,19 +133,77 @@
     return { value: value, note: null };
   }
 
-  // Split one line on its separator (tab, |, ; or ,), keeping separators that sit inside "quotes".
-  function split(line) {
-    var sep = line.indexOf("\t") >= 0 ? "\t" : line.indexOf("|") >= 0 ? "|" : line.indexOf(";") >= 0 ? ";" : ",";
-    var cells = [], cell = "", quoted = false;
+  // Find separators outside quoted fields. Delimiters inside a name or note are data.
+  function separator(line, preferred) {
+    var hits = { "\t": 0, "|": 0, ";": 0, ",": 0 }, quoted = false;
     for (var i = 0; i < line.length; i++) {
       var ch = line.charAt(i);
       if (ch === '"') {
-        if (quoted && line.charAt(i + 1) === '"') { cell += '"'; i++; } else quoted = !quoted;
-      } else if (ch === sep && !quoted) { cells.push(cell); cell = ""; }
-      else cell += ch;
+        if (quoted && line.charAt(i + 1) === '"') i++;
+        else quoted = !quoted;
+      } else if (!quoted && Object.prototype.hasOwnProperty.call(hits, ch)) hits[ch]++;
+    }
+    if (preferred && hits[preferred]) return preferred;
+    return ["\t", "|", ";", ","].sort(function (a, b) { return hits[b] - hits[a]; })[0];
+  }
+
+  // Keep a quoted multiline record together, including its original text and starting line.
+  function records(text) {
+    var output = [], start = 0, line = 1, firstLine = 1, quoted = false, fieldStart = true;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (ch === '"') {
+        if (quoted && text.charAt(i + 1) === '"') i++;
+        else if (quoted) { quoted = false; fieldStart = false; }
+        else if (fieldStart) quoted = true;
+      }
+      if (!quoted && ch !== '"') {
+        if (/[\t|;,]/.test(ch)) fieldStart = true;
+        else if (!/\s/.test(ch)) fieldStart = false;
+      }
+      if (ch === "\n" || ch === "\r") {
+        var width = ch === "\r" && text.charAt(i + 1) === "\n" ? 2 : 1;
+        if (!quoted) {
+          output.push({ line: firstLine, text: text.slice(start, i), malformed: false });
+          start = i + width;
+          firstLine = line + 1;
+          fieldStart = true;
+        }
+        line++;
+        if (width === 2) i++;
+      }
+    }
+    if (start < text.length) output.push({ line: firstLine, text: text.slice(start), malformed: quoted });
+    return output;
+  }
+
+  function split(line, sep) {
+    var cells = [], cell = "", quoted = false, closed = false, malformed = false;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line.charAt(i);
+      if (quoted) {
+        if (ch === '"' && line.charAt(i + 1) === '"') { cell += '"'; i++; }
+        else if (ch === '"') { quoted = false; closed = true; }
+        else cell += ch;
+      } else if (ch === sep) { cells.push(cell); cell = ""; closed = false; }
+      else if (ch === '"') {
+        if (!cell.trim() && !closed) quoted = true;
+        else { malformed = true; cell += ch; }
+      } else {
+        if (closed && !/\s/.test(ch)) malformed = true;
+        cell += ch;
+      }
     }
     cells.push(cell);
-    return cells.map(function (c) { return c.trim(); });
+    return { cells: cells.map(function (c) { return c.trim(); }), malformed: malformed || quoted };
+  }
+
+  function heading(cell) {
+    if (/^(name|full name|contact|الاسم)$/i.test(cell)) return "name";
+    if (/^(phone|telephone|tel|mobile|number|الهاتف)$/i.test(cell)) return "phone";
+    if (/^(email|e-mail|البريد)$/i.test(cell)) return "email";
+    if (/^(country|الدولة)$/i.test(cell)) return "country";
+    return null;
   }
 
   function looksLikePhone(cell) {
@@ -152,7 +212,7 @@
   }
 
   function clean(text) {
-    var rows = [], byPhone = new Map(), byEmail = new Map();
+    var rows = [], byPhone = new Map(), byEmail = new Map(), header = null;
     var counts = { read: 0, kept: 0, merged: 0, fixed: 0, flagged: 0 };
 
     function nameKey(value) {
@@ -175,15 +235,30 @@
       if (rec.notes.indexOf(note) < 0) rec.notes.push(note);
     }
 
-    String(text || "").split(/\r?\n/).forEach(function (line, index) {
+    records(String(text || "")).forEach(function (source) {
+      var line = source.text;
       if (!line.trim()) return;
-      var cells = split(line).filter(Boolean);
-      if (cells.length && cells.every(function (c) { return HEADINGS.test(c); })) return;
+      var sep = separator(line, header && header.separator);
+      var parsed = split(line, sep);
+      var cells = parsed.cells;
+      source.malformed = source.malformed || parsed.malformed;
+      var fields = cells.map(heading);
+      if (!header && counts.read === 0 && !source.malformed && fields.filter(Boolean).length >= 2 && new Set(fields.filter(Boolean)).size >= 2) {
+        header = { fields: fields, text: line, separator: sep };
+        return;
+      }
       counts.read++;
 
       var raw = { name: "", phone: "", email: "", country: "" }, unplaced = [];
-      cells.forEach(function (cell) {
-        var numeric = /\d/.test(cell) && /^[+()\d\s.\/-]+$/.test(digits(cell));
+      cells.forEach(function (cell, cellIndex) {
+        if (!cell) return;
+        if (header) {
+          var field = header.fields[cellIndex];
+          if (field && !raw[field]) raw[field] = cell;
+          else unplaced.push(cell);
+          return;
+        }
+        var numeric = /\d/.test(digits(cell)) && /^[+()\d\s.\/-]+$/.test(digits(cell));
         if (cell.indexOf("@") >= 0 && !raw.email) raw.email = cell;
         else if (country(cell) && !raw.country) raw.country = cell;
         else if (looksLikePhone(cell) && !raw.phone) raw.phone = cell;
@@ -194,21 +269,29 @@
         else unplaced.push(cell);
       });
 
-      var rec = { line: index + 1, name: name(raw.name), phone: raw.phone, email: "", country: country(raw.country) || "", notes: [], status: "ok" };
+      var provenance = { line: source.line, text: source.text };
+      if (header) provenance.header = header.text;
+      var rec = { line: source.line, name: name(raw.name), phone: raw.phone, email: "", country: country(raw.country) || raw.country, notes: [], status: "ok", sources: [provenance] };
       var problem = false;
-      var changed = rec.name !== raw.name;
+      var changed = rec.name !== raw.name || rec.country !== raw.country;
+      if (source.malformed) { problem = true; rec.notes.push("Quotes are unclosed or appear in an invalid position. The original text is retained for review; do not use the parsed fields without checking it."); }
+      if (raw.country && !country(raw.country)) { problem = true; rec.notes.push("Country “" + raw.country + "” is not in the supported country list; it is kept as written."); }
       var mail = email(raw.email);
       rec.email = mail.value;
       if (mail.note) { problem = true; rec.notes.push(mail.note); } else if (mail.value !== raw.email) changed = true;
 
       var valid = null;
       if (raw.phone) {
-        var p = phone(raw.phone, rec.country);
+        var p = phone(raw.phone, country(raw.country) || "");
         if (p.e164) {
           valid = p.e164;
           if (p.e164 !== raw.phone) changed = true;
           rec.phone = p.e164;
           if (!rec.country && p.country) { rec.country = p.country; rec.notes.push("Country read from the number."); }
+          else if (country(raw.country) && p.country && p.country !== rec.country) {
+            problem = true;
+            rec.notes.push("The international phone code indicates " + p.country + " but the supplied country is " + rec.country + ". Both values are retained for review.");
+          }
         } else { problem = true; rec.notes.push(p.note); }
       }
       if (unplaced.length) {
@@ -240,6 +323,7 @@
         if (!twin.phone && rec.phone) twin.phone = rec.phone;
         if (rec.status === "flagged") twin.status = "flagged";
         rec.notes.forEach(function (note) { if (twin.notes.indexOf(note) < 0) twin.notes.push(note); });
+        twin.sources = twin.sources.concat(rec.sources);
         twin.notes.push("Merged with line " + rec.line + ".");
         if (twin.status === "ok") twin.status = "fixed";
         remember(byPhone, valid, twin);
@@ -253,19 +337,21 @@
 
     counts.kept = rows.length;
     rows.forEach(function (r) { if (r.status === "flagged") counts.flagged++; else if (r.status === "fixed") counts.fixed++; });
-    return { rows: rows, counts: counts };
+    return { schema_version: 2, scope: "contact_cleanup_with_provenance", rows: rows, counts: counts };
   }
 
-  // A cell that starts with = + - or @ can run as a formula in a spreadsheet; a leading ' stops that.
+  // Export text rather than formulas, including + phone numbers and leading whitespace/control bytes.
+  // Spreadsheet importers differ: the exact original values remain in source_records as JSON.
   function safe(cell) {
-    var text = String(cell || "");
-    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
-    return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    var text = cell == null ? "" : String(cell);
+    if (/^[\u0000-\u0020]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
   }
 
   function toCsv(rows) {
-    return "name,phone,email,country\n" + rows.map(function (r) {
-      return [safe(r.name), /^\+\d+$/.test(r.phone) ? r.phone : safe(r.phone), safe(r.email), r.country].join(",");
+    return "name,phone,email,country,status,notes,source_lines,source_records\n" + rows.map(function (r) {
+      var sources = r.sources || [];
+      return [r.name, r.phone, r.email, r.country, r.status, (r.notes || []).join("\n"), sources.map(function (s) { return s.line; }).join(";"), JSON.stringify(sources)].map(safe).join(",");
     }).join("\n") + (rows.length ? "\n" : "");
   }
 

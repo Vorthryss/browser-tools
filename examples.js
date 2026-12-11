@@ -6,9 +6,9 @@ const HeaderReview = require("./headers.js");
 const LogTriage = require("./logs.js");
 const RecordsCleanup = require("./records.js");
 
-const MARK = { supported: "✓ supported", refused: "✕ refused  ", review: "! review   ", unknown: "? unknown  ", unchecked: "- unchecked" };
+const MARK = { fields_matched: "i fields matched; claim needs review", refused: "✕ refused  ", review: "! review   ", unknown: "? unknown  ", unchecked: "- unchecked" };
 
-console.log("FACT CHECK");
+console.log("NUMERIC AND QUOTE CONSISTENCY CHECK");
 const source = "Northwind Hardware lists the drill at £89.00. Harbour Tools lists it at £94.50.";
 const answer = "Northwind Hardware sells it for £89.00. Harbour Tools also sells it for £89.00. Harbour Tools raised its price to £94.50.";
 console.log("  source: " + source);

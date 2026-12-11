@@ -1,9 +1,10 @@
-/* Fact check: does the source back each statement in an answer?
+/* Numeric and quote consistency check. This does not verify whole claims or source truth.
    A figure stands only where one part of a source sentence holds it together with the names the
    answer ties it to, with the same named financial measure, no "not" on one side only and no
    opposite direction (rose against fell).
    A statement with no name is held to its one-word subject instead ("Sales rose 5%").
-   A text check: a match means the text lines up, not that the source is true.
+   A match means only the listed fields line up under the checks below. Every whole claim
+   still needs human review; an unchecked predicate can reverse its meaning.
    Runs in the browser and in Node. No network, no dependencies. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -175,12 +176,12 @@
       });
     });
     var srcLower = norm(source);
-    var counts = { supported: 0, refused: 0, review: 0, unknown: 0, unchecked: 0 };
+    var counts = { fields_matched: 0, refused: 0, review: 0, unknown: 0, unchecked: 0 };
 
     var results = sentences(answer).map(function (text) {
       var vals = values(text), qs = quotes(text), ns = names(text, known);
       var negated = NEGATION.test(text), dir = direction(text);
-      var reasons = [], refused = false, review = false, supported = false;
+      var reasons = [], checkedFields = [], refused = false, review = false;
       // With no name to hold the figure to, hold it to the subject; singular and plural both match.
       var about = ns.length ? null : subject(text);
       var stem = about && about.toLowerCase().replace(/(?<=\p{L}{3})s$/u, "");
@@ -236,7 +237,8 @@
           return p.negated === negated && (!dir || (p.dir && p.dir.way === dir.way));
         });
         if (agree.length) {
-          supported = true;
+          checkedFields.push({ kind: "figure", text: v.raw, value: v.num, unit: v.unit,
+            start: v.start, end: v.end, source_contexts: agree.map(function (p) { return p.text; }) });
           reasons.push("The figure " + v.raw + " is in the source" + (ns.length ? " with " + joinNames(ns) : about ? " with “" + about.toLowerCase() + "”" : "") + ".");
           return;
         }
@@ -254,14 +256,18 @@
       });
 
       qs.forEach(function (q) {
-        if (srcLower.indexOf(norm(q)) >= 0) { supported = true; reasons.push("The quote is word for word in the source."); }
+        if (srcLower.indexOf(norm(q)) >= 0) {
+          checkedFields.push({ kind: "quote", text: q,
+            comparison: "case, spacing and apostrophe normalization" });
+          reasons.push("The quote text matches after case, spacing and apostrophe normalization.");
+        }
         else { refused = true; reasons.push("The quote “" + q + "” is not in the source."); }
       });
 
       var verdict;
       if (refused) verdict = "refused";
       else if (review) verdict = "review";
-      else if (supported) verdict = "supported";
+      else if (checkedFields.length) verdict = "fields_matched";
       else if (UNKNOWN.test(text)) {
         var given = ns.length && src.filter(function (p) {
           return p.values.length && ns.some(function (n) { return p.lower.indexOf(n.toLowerCase()) >= 0; });
@@ -271,15 +277,17 @@
           reasons = ["The source gives " + given.values[0].raw + " with " + joinNames(ns) + ". Check whether it is really unknown."];
         } else {
           verdict = "unknown";
-          reasons = ["The source gives no figure for it, so not guessing is right."];
+          reasons = ["No matching figure was identified for this unknown statement. Check whether it is genuinely unknown."];
         }
       }
       else { verdict = "unchecked"; reasons = ["No figures or quotes to check."]; }
       counts[verdict]++;
-      return { text: text, verdict: verdict, reasons: reasons };
+      return { text: text, verdict: verdict, reasons: reasons, checked_fields: checkedFields,
+        claim_status: "needs_review",
+        unchecked: "The full meaning of this statement and the reliability of the source have not been verified." };
     });
 
-    return { sentences: results, counts: counts };
+    return { schema_version: 2, scope: "numeric_and_quote_consistency", sentences: results, counts: counts };
   }
 
   return { check: check, sentences: sentences, values: values, names: names, parts: parts, subject: subject };

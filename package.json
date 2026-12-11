@@ -1,8 +1,8 @@
 {
   "name": "browser-tools",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Four dependency-free tools that run in the browser and in Node: fact check, security header review, log triage, records cleanup",
+  "description": "Browser and Node tools for numeric and quote consistency checks, HTTP header review, log triage and records cleanup with provenance",
   "license": "UNLICENSED",
   "scripts": {
     "test": "node --test",
